@@ -8,7 +8,7 @@ echo " Quit Premiere Pro before continuing."
 read -p " Press Return to continue..."
 
 # allow unsigned CEP panels (Premiere 2020 - 2026)
-for v in 9 10 11 12 13 14; do defaults write com.adobe.CSXS.$v PlayerDebugMode 1; done
+for v in 9 10 11 12 13 14 15 16; do defaults write com.adobe.CSXS.$v PlayerDebugMode 1; done
 killall cfprefsd 2>/dev/null
 
 DEST="$HOME/Library/Application Support/Adobe/CEP/extensions/aEdit"

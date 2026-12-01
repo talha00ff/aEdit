@@ -8,7 +8,7 @@ echo.
 pause
 
 REM allow unsigned CEP panels (Premiere 2020 - 2026)
-for %%v in (9 10 11 12 13 14) do reg add "HKCU\Software\Adobe\CSXS.%%v" /v PlayerDebugMode /t REG_SZ /d 1 /f >nul
+for %%v in (9 10 11 12 13 14 15 16) do reg add "HKCU\Software\Adobe\CSXS.%%v" /v PlayerDebugMode /t REG_SZ /d 1 /f >nul
 
 set "DEST=%APPDATA%\Adobe\CEP\extensions\aEdit"
 set "KEEP=%TEMP%\aedit_ffmpeg_keep.exe"

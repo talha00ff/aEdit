@@ -660,13 +660,31 @@
       return found;
     }
     function presetName(p) { return p.split(/[\\\/]/).pop().replace(/\.epr$/i, ""); }
+    // the Media Encoder version folder a preset lives in ("26.0", "27.0"); "" when unknown
+    function presetVer(p) { var m = String(p).replace(/\\/g, "/").match(/Adobe Media Encoder\/(\d+)\.(\d+)\//i); return m ? m[1] + "." + m[2] : ""; }
+    var PPRO_MAJOR = 0;   // Premiere's main version, read once below
     function fillPresets() {
-      var sel = $("ex-presetSel"), list = findPresets(), seen = {};
+      var sel = $("ex-presetSel"), seen = {};
+      var list = findPresets().filter(function (p) { return !/placeholder preset/i.test(presetName(p)); });
+      // a preset saved for an older version: switch to the same-named preset of this Premiere's version, if there is one
+      if (EX.preset && PPRO_MAJOR && parseInt(presetVer(EX.preset), 10) !== PPRO_MAJOR) {
+        var twin = list.filter(function (p) { return presetName(p) === presetName(EX.preset) && parseInt(presetVer(p), 10) === PPRO_MAJOR; })[0];
+        if (twin) { EX.preset = twin; exSave(); out("Preset switched to the " + presetVer(twin) + " version of \"" + presetName(twin) + "\" to match Premiere " + PPRO_MAJOR + "."); }
+      }
       if (EX.preset && list.indexOf(EX.preset) < 0) list.unshift(EX.preset);
+      // this Premiere's version first, then newest version, then name
+      list.sort(function (x, y) {
+        var vx = parseFloat(presetVer(x)) || 0, vy = parseFloat(presetVer(y)) || 0;
+        var mx = Math.floor(vx) === PPRO_MAJOR ? 1 : 0, my = Math.floor(vy) === PPRO_MAJOR ? 1 : 0;
+        if (mx !== my) return my - mx;
+        if (vx !== vy) return vy - vx;
+        return presetName(x).localeCompare(presetName(y));
+      });
       sel.innerHTML = '<option value="">' + (list.length ? "Choose a preset…" : "No saved presets found – use Browse") + "</option>";
       list.forEach(function (p) {
         if (seen[p]) return; seen[p] = 1;
-        var o = document.createElement("option"); o.value = p; o.textContent = presetName(p); o.title = p;
+        var v = presetVer(p), o = document.createElement("option"); o.value = p; o.title = p;
+        o.textContent = presetName(p) + (v ? "  (" + v + (PPRO_MAJOR && Math.floor(parseFloat(v)) !== PPRO_MAJOR ? " – other version" : "") + ")" : "");
         sel.appendChild(o);
       });
       sel.value = EX.preset || "";
@@ -674,6 +692,7 @@
     }
     $("ex-presetSel").onchange = function () { EX.preset = this.value; this.title = this.value; exSave(); };
     fillPresets();
+    evalScript("app.version", function (v) { var m = parseInt(v, 10); if (m > 0) { PPRO_MAJOR = m; fillPresets(); } });
 
     // native CEP dialogs (more reliable than ExtendScript dialogs); fall back to ExtendScript
     function cepDialog(folder, title, types) {
