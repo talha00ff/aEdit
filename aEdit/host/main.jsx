@@ -217,13 +217,14 @@ function bk_addTrackPair(seq) {
 }
 
 /* ---------- klip islemleri ---------- */
+var BK_SRC_TOL = 0.045;   // one source frame at 23.976 fps: Premiere snaps in/out to the source's own frames
 function bk_setIO(pi, a, b, fd) {
-    var ok = false;
+    var ok = false, tol = Math.max(fd, BK_SRC_TOL) + 0.001;
     try { pi.setInPoint(bk_time(a), 4); pi.setOutPoint(bk_time(b), 4); } catch (e) {}
-    try { ok = Math.abs(bk_secs(pi.getInPoint()) - a) < fd && Math.abs(bk_secs(pi.getOutPoint()) - b) < fd; } catch (e2) {}
+    try { ok = Math.abs(bk_secs(pi.getInPoint()) - a) < tol && Math.abs(bk_secs(pi.getOutPoint()) - b) < tol; } catch (e2) {}
     if (ok) return true;
     try { pi.setInPoint(a, 4); pi.setOutPoint(b, 4); } catch (e3) {}
-    try { ok = Math.abs(bk_secs(pi.getInPoint()) - a) < fd && Math.abs(bk_secs(pi.getOutPoint()) - b) < fd; } catch (e4) {}
+    try { ok = Math.abs(bk_secs(pi.getInPoint()) - a) < tol && Math.abs(bk_secs(pi.getOutPoint()) - b) < tol; } catch (e4) {}
     return ok;
 }
 
@@ -259,6 +260,22 @@ function bk_enforceEnd(seq, trackIndex, vt, at, startT, endT, fd) {
     var cur = bk_secs(ti.end);
     if (Math.abs(cur - endT) <= fd * 1.5) return true;   // 1 karelik yuvarlama sorun degil
     var wasShort = cur < endT;
+    if (wasShort) {
+        // stretching the end would run past the chosen part (or past the media: Premiere's striped "danger bars"),
+        // so slow the clip down a little instead - the slot is then filled with real footage
+        var sp0 = 1; try { sp0 = Number(ti.getSpeed()); } catch (eS) {}
+        if (sp0 > 5) sp0 = sp0 / 100;
+        var srcLen = (cur - startT) * sp0, sp1 = srcLen / (endT - startT);
+        if (sp1 > 0.05) bk_setSpeed(trackIndex, startT, fd, sp1, vt);
+        ti = bk_findClipAt(vt, startT, fd);
+        if (ti && Math.abs(bk_secs(ti.end) - endT) <= fd * 1.5) {
+            var aS = bk_findClipAt(at, startT, fd);
+            if (aS) { try { aS.end = bk_time(endT); } catch (eA0) {} }
+            return true;
+        }
+        if (ti && bk_secs(ti.end) < endT) return false;   // still short: leave it, never invent footage
+        cur = ti ? bk_secs(ti.end) : cur;                  // overshot: trim below
+    }
     try { ti.end = bk_time(endT); } catch (e) {}
     ti = bk_findClipAt(vt, startT, fd);
     if (ti && Math.abs(bk_secs(ti.end) - endT) <= fd * 1.5) {
@@ -512,7 +529,7 @@ function bk_preview(beatOpts, perClip, useAll, partsOn) {
         for (var i = 0; i < opts.length; i++) { sum += opts[i]; mx = Math.max(mx, opts[i]); }
         var avg = sum / opts.length;
         out.push("Music: " + mk.name + " (" + (mk.en - mk.st).toFixed(1) + " s, " + mk.count + " markers)");
-        if (Number(perClip) !== 1 && !BK_SPLIT.on && c.selVideo.length > c.keys.length) out.push("WARNING: " + c.selVideo.length + " selected clips were merged into " + c.keys.length + " because they come from the same video file. Tick 'Treat every selected clip as its own video' to use them one by one.");
+        if (Number(perClip) !== 1 && !BK_SPLIT.on && c.selVideo.length > c.keys.length) out.push("Note: " + c.selVideo.length + " selected clips count as " + c.keys.length + " (clips from the same file are grouped while 'Treat every selected clip as its own video' is off).");
         out.push("Clips needed to fill the music: min " + Math.ceil(M / mx) + ", comfortable " + Math.ceil(M / avg));
         var nUnits = c.keys.length;
         if (Number(partsOn) === 1 && !BK_SPLIT.on && nUnits) { var mnA = 1e9; for (var jA = 0; jA < opts.length; jA++) mnA = Math.min(mnA, opts[jA]); nUnits = bk_partQuota(c, true, M, mnA).total; }
@@ -573,7 +590,6 @@ function bk_run(slowPct, fastPct, beatOpts, removeAudio, disableSources, perClip
         // longer clips -> several parts (each part is its own "clip" from here on); chronological = timeline order
         chrono = Number(chrono) === 1; partsOn = Number(partsOn) === 1;
         var clipTotal = keys.length;
-        if (Number(perClip) !== 1 && !BK_SPLIT.on && c.selVideo.length > keys.length) log.push("WARNING: " + c.selVideo.length + " selected clips were merged into " + c.keys.length + " because they come from the same video file. Tick 'Treat every selected clip as its own video' to use them one by one.");
         if (!BK_SPLIT.on) {
             bk_expandParts(c, partsOn, M, minOpt);
             groups = c.groups; keys = c.keys;
@@ -647,14 +663,15 @@ function bk_run(slowPct, fastPct, beatOpts, removeAudio, disableSources, perClip
         // klipten 'need' saniyelik, daha once kullanilmamis bir kesit sec
         var pickPart = function (grp, need) {
             var cands = [];
-            for (var j = 0; j < grp.items.length; j++) if (grp.items[j].outP - grp.items[j].inP >= need - fd / 2) cands.push(grp.items[j]);
+            for (var j = 0; j < grp.items.length; j++) if (grp.items[j].outP - grp.items[j].inP >= need) cands.push(grp.items[j]);
             if (!cands.length && grp.full && grp.full !== grp.items)
-                for (var j2 = 0; j2 < grp.full.length; j2++) if (grp.full[j2].outP - grp.full[j2].inP >= need - fd / 2) cands.push(grp.full[j2]);
+                for (var j2 = 0; j2 < grp.full.length; j2++) if (grp.full[j2].outP - grp.full[j2].inP >= need) cands.push(grp.full[j2]);
             if (!cands.length) return null;
             for (var tr = 0; tr < 12; tr++) {
                 var part = cands[Math.floor(Math.random() * cands.length)];
-                var slack = Math.max(0, part.outP - part.inP - need);
-                var a = part.inP + Math.random() * slack;
+                // keep a source frame of margin at both ends when there is room (in/out snap to source frames)
+                var room = part.outP - part.inP - need, mg = Math.min(BK_SRC_TOL, Math.max(0, room / 2));
+                var a = part.inP + mg + Math.random() * Math.max(0, room - 2 * mg);
                 var clash = false;
                 for (var u = 0; u < grp.uses.length; u++) if (a < grp.uses[u][1] && a + need > grp.uses[u][0]) clash = true;
                 if (!clash || tr === 11) return { a: a, clash: clash };
@@ -682,7 +699,8 @@ function bk_run(slowPct, fastPct, beatOpts, removeAudio, disableSources, perClip
                     try {
                         ni.inPoint = bk_time(srcIn);
                         ni.end = bk_time(bk_secs(ni.start) + need);
-                        ok2 = Math.abs((bk_secs(ni.end) - bk_secs(ni.start)) - need) < fd * 1.5;
+                        ok2 = Math.abs((bk_secs(ni.end) - bk_secs(ni.start)) - need) < fd * 1.5 &&
+                              Math.abs(bk_secs(ni.inPoint) - srcIn) < Math.max(fd, BK_SRC_TOL) + 0.001;   // right part, not the media's head
                     } catch (eT) {}
                 }
                 if (!ok2) {
@@ -939,7 +957,7 @@ function bk_run(slowPct, fastPct, beatOpts, removeAudio, disableSources, perClip
         if (shortSteps) log.push("Note: " + shortSteps + " times no clip was long enough even when slowed, so a shorter interval was used. Select longer clips or lower 'Lowest speed %'.");
         if (slowed) log.push("Note: " + slowed + " clips were slowed down to fill the music.");
         if (adjForced) log.push("Note: " + adjForced + " times neighbouring clips had to sit next to each other.");
-        if (ioFail) log.push("WARNING: " + ioFail + " clips could not be trimmed and were skipped.");
+        if (ioFail) log.push("WARNING: " + ioFail + " clips could not be trimmed to the chosen part and were skipped (so no unwanted footage got in)." + (c.nest ? " Nested sequences can't be trimmed by the panel - select the clips inside them instead." : ""));
         if (speedFail) log.push("WARNING: speed could not be set on " + speedFail + " clips.");
         if (endFail) log.push("WARNING: " + endFail + " clip ends could not be snapped to a marker.");
         return log.join("\n");
