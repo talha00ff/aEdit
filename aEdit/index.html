@@ -341,10 +341,12 @@
     var saved = JSON.parse(localStorage.getItem("aedit") || "{}");
     FIELDS.forEach(function (f) { if (saved[f] !== undefined) { var el = $(f); if (el.type === "checkbox") el.checked = saved[f]; else el.value = saved[f]; } });
     if (saved.beats) document.querySelectorAll(".beat").forEach(function (c) { c.checked = saved.beats.split(",").indexOf(c.value) >= 0; });
+    // one-time reset: pieces cut from one take should count as separate clips (an old saved 'off' merged them)
+    if (!saved.perclipReset) { $("perclip").checked = true; saved.perclipReset = 1; localStorage.setItem("aedit", JSON.stringify(Object.assign(saved, { perclip: true }))); }
   } catch (e) {}
   function save() {
     try {
-      var s = { beats: beats() };
+      var s = { beats: beats(), perclipReset: 1 };
       FIELDS.forEach(function (f) { var el = $(f); s[f] = el.type === "checkbox" ? el.checked : el.value; });
       localStorage.setItem("aedit", JSON.stringify(s));
     } catch (e) {}

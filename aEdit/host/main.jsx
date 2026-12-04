@@ -757,11 +757,16 @@ function bk_run(slowPct, fastPct, beatOpts, removeAudio, disableSources, perClip
             bk_shuffle(hi); bk_shuffle(lo);
             if (lo.length && hi.length && (budget - 1) * maxOpt >= rem - lo[0] + maxOpt && Math.random() < 0.35) ns = lo.concat(hi);
             else ns = hi.concat(lo);
+            // "use every clip": spread the markers evenly over the clips that are left. Otherwise long intervals
+            // get picked early and the last clips are squeezed into 1-marker flashes at the end of the music.
+            var tgt = (useAll && round === 1 && left > 1) ? rem / left : 0;
+            if (tgt) ns.sort(function (x, y) { return (Math.abs(x - tgt) + Math.random() * 0.9) - (Math.abs(y - tgt) + Math.random() * 0.9); });
             if (accent && mk.accents.length) {
-                var ac = [], na2 = [];
+                var ac = [], na2 = [], tol = Math.max(1, tgt * 0.5);
                 for (var q3 = 0; q3 < ns.length; q3++) {
                     var land = idx + ns[q3];
-                    ((land === M || isAcc(times[land])) ? ac : na2).push(ns[q3]);
+                    // strong beat wins only among intervals near the even share, so it can't pull every cut to 4 markers
+                    ((land === M || isAcc(times[land])) && (!tgt || Math.abs(ns[q3] - tgt) <= tol) ? ac : na2).push(ns[q3]);
                 }
                 ns = ac.concat(na2);
             }
